@@ -1,0 +1,18 @@
+{
+  "name": "github_secret_migration",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit --strict --target ES2022 --module ES2022 --moduleResolution bundler --esModuleInterop --skipLibCheck env-to-gh-secrets.ts"
+  },
+  "dependencies": {
+    "@octokit/rest": "^22.0.1",
+    "@types/libsodium-wrappers": "^0.7.14",
+    "libsodium-wrappers": "^0.8.4",
+    "tsx": "^4.22.2",
+    "typescript": "^6.0.3"
+  },
+  "devDependencies": {
+    "@types/node": "^25.9.0"
+  }
+}
