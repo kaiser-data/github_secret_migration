@@ -10,6 +10,7 @@ Actions secrets. Three interchangeable implementations with the same CLI contrac
 | `env-to-gh-secrets.sh` | Bash | `gh` CLI, logged in (`gh auth login`) |
 | `env-to-gh-secrets.py` | Python 3 | `requests`, `PyNaCl` |
 | `env-to-gh-secrets.ts` | Node 20+ via `tsx` | `@octokit/rest`, `libsodium-wrappers` |
+| `env-to-gh-secrets-deno.ts` | Deno | none (libsodium pulled from `esm.sh`, pinned) |
 
 ## Common CLI
 
@@ -48,6 +49,10 @@ python env-to-gh-secrets.py SUPABASE_URL --repo owner/name
 # TypeScript
 npm install
 npx tsx env-to-gh-secrets.ts SUPABASE_URL --repo owner/name
+
+# Deno (no install step)
+deno run --allow-read --allow-net=api.github.com --allow-env \
+  env-to-gh-secrets-deno.ts SUPABASE_URL --repo owner/name
 ```
 
 ## Verify
