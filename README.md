@@ -1,84 +1,149 @@
 # github_secret_migration
 
-Push selected `KEY=VALUE` pairs from a local `.env` file into a GitHub
-repository's **Actions secrets**. Four interchangeable implementations
-behind a single CLI contract — pick whichever fits your environment.
-
-```
-┌─────────────────┐    parse + filter    ┌──────────────────┐
-│   .env  file    │ ───────────────────► │  KEY → VALUE map │
-└─────────────────┘                      └────────┬─────────┘
-                                                  │
-                              ┌───────────────────┴──────────────────┐
-                              ▼                                      ▼
-                  ┌────────────────────────┐         ┌──────────────────────────┐
-                  │  Bash → gh secret set  │         │ Py / TS / Deno           │
-                  │  (gh handles crypto)   │         │ 1. GET public-key        │
-                  └───────────┬────────────┘         │ 2. sealed-box encrypt    │
-                              │                      │ 3. PUT encrypted_value   │
-                              │                      └─────────────┬────────────┘
-                              ▼                                    ▼
-                       ┌──────────────────────────────────────────────┐
-                       │     GitHub Actions Secrets (per repo)        │
-                       └──────────────────────────────────────────────┘
-```
-
-## Variants at a glance
-
-| Variant | File | Lines | Dependencies | Install cost | Encryption |
-|---|---|---:|---|---|---|
-| Bash    | `env-to-gh-secrets.sh`       | 102 | `gh` CLI (logged in)                 | one binary           | delegated to `gh` |
-| Python  | `env-to-gh-secrets.py`       | 190 | `requests`, `PyNaCl`                 | `pip install` (~5 MB)| `nacl.SealedBox`  |
-| Node TS | `env-to-gh-secrets.ts`       | 165 | `@octokit/rest`, `libsodium-wrappers`| `npm install` (~46 MB)| `crypto_box_seal` |
-| Deno    | `env-to-gh-secrets-deno.ts`  | 172 | none (pinned ESM import)             | zero                 | `crypto_box_seal` |
-
-> All four share the same CLI flags, env-file parser, output format, exit
-> codes, and safety guarantees. They are drop-in replacements for each other.
-
-## How each variant talks to GitHub
+> Push selected `KEY=VALUE` pairs from a local `.env` file into a GitHub
+> repository's **Actions secrets**. Four interchangeable implementations
+> behind a single CLI contract — pick whichever fits your environment.
 
 ```mermaid
+%%{init: {'theme':'base','themeVariables':{'primaryColor':'#1f2937','primaryTextColor':'#f9fafb','primaryBorderColor':'#6366f1','lineColor':'#a78bfa','fontFamily':'ui-monospace, SFMono-Regular, Menlo, monospace'}}}%%
 flowchart LR
-  subgraph Bash
-    A1[.env] --> A2[parse] --> A3[gh secret set<br/>via stdin]
-    A3 --> A4[(GitHub<br/>Secrets API)]
+    ENV[".env<br/>📄 KEY=VALUE pairs"]:::source
+    P{{"parse · filter · validate"}}:::parser
+    MAP["Map&lt;name, value&gt;"]:::data
+
+    subgraph BASH["🟢 BASH PATH"]
+      direction TB
+      GH["gh secret set NAME<br/><i>(value via stdin)</i>"]:::bash
+    end
+
+    subgraph CRYPTO["🟣 PYTHON · NODE · DENO PATH"]
+      direction TB
+      PK["GET /public-key"]:::api
+      SEAL["🔒 libsodium<br/>crypto_box_seal"]:::crypto
+      PUT["PUT /secrets/NAME<br/>{ encrypted_value, key_id }"]:::api
+      PK --> SEAL --> PUT
+    end
+
+    API[("☁️ GitHub Actions Secrets<br/>per-repo store")]:::store
+
+    ENV --> P --> MAP
+    MAP --> GH
+    MAP --> PK
+    GH --> API
+    PUT --> API
+
+    classDef source fill:#0f172a,stroke:#38bdf8,stroke-width:2px,color:#e0f2fe
+    classDef parser fill:#1e293b,stroke:#fbbf24,stroke-width:2px,color:#fef3c7
+    classDef data fill:#1e293b,stroke:#94a3b8,color:#e2e8f0
+    classDef bash fill:#064e3b,stroke:#34d399,stroke-width:2px,color:#d1fae5
+    classDef api fill:#1e1b4b,stroke:#a78bfa,stroke-width:2px,color:#ede9fe
+    classDef crypto fill:#3b0764,stroke:#c084fc,stroke-width:2px,color:#f3e8ff
+    classDef store fill:#0c0a09,stroke:#fbbf24,stroke-width:3px,color:#fef9c3
+```
+
+## ✦ Variants at a glance
+
+| | Variant | File | Lines | Runtime deps | Install footprint | Encryption |
+|:-:|---|---|---:|---|---:|---|
+| 🟢 | **Bash**    | `env-to-gh-secrets.sh`       | **102** | `gh` CLI (logged in)                 | 1 binary  | delegated → `gh` |
+| 🐍 | **Python**  | `env-to-gh-secrets.py`       | **190** | `requests`, `PyNaCl`                 | ~5 MB     | `nacl.SealedBox` |
+| 🟦 | **Node TS** | `env-to-gh-secrets.ts`       | **165** | `@octokit/rest`, `libsodium-wrappers`| ~46 MB    | `crypto_box_seal` |
+| 🦕 | **Deno**    | `env-to-gh-secrets-deno.ts`  | **172** | pinned ESM import (no installer)     | **0 MB**  | `crypto_box_seal` |
+
+All four share the same CLI flags, env-file parser, output format, exit codes,
+and safety guarantees. They are drop-in replacements for each other.
+
+## ✦ Pick-your-poison map
+
+```mermaid
+%%{init: {'theme':'base','themeVariables':{'quadrant1Fill':'#1e1b4b','quadrant2Fill':'#0f172a','quadrant3Fill':'#1e293b','quadrant4Fill':'#3b0764','quadrant1TextFill':'#e0e7ff','quadrant2TextFill':'#cffafe','quadrant3TextFill':'#fef3c7','quadrant4TextFill':'#f3e8ff','quadrantTitleFill':'#f9fafb','quadrantXAxisTextFill':'#cbd5e1','quadrantYAxisTextFill':'#cbd5e1','quadrantPointFill':'#fbbf24','quadrantPointTextFill':'#0f172a'}}}%%
+quadrantChart
+  title Install cost vs. control
+  x-axis "Zero install" --> "Heavy install"
+  y-axis "Delegated crypto" --> "Hands-on crypto"
+  quadrant-1 "Power tools"
+  quadrant-2 "Best for CI / scripts"
+  quadrant-3 "Smallest surface"
+  quadrant-4 "Typed & explicit"
+  "Bash (gh)": [0.15, 0.15]
+  "Deno": [0.18, 0.78]
+  "Python": [0.55, 0.72]
+  "Node TS": [0.85, 0.82]
+```
+
+## ✦ What happens on the wire
+
+```mermaid
+%%{init: {'theme':'base','themeVariables':{'fontFamily':'ui-monospace, SFMono-Regular, Menlo, monospace','actorBkg':'#1e1b4b','actorBorder':'#a78bfa','actorTextColor':'#ede9fe','signalColor':'#c084fc','signalTextColor':'#f3e8ff','noteBkgColor':'#064e3b','noteTextColor':'#d1fae5','noteBorderColor':'#34d399'}}}%%
+sequenceDiagram
+  autonumber
+  participant U as You
+  participant S as Script
+  participant L as libsodium
+  participant G as GitHub API
+
+  U->>S: ./env-to-gh-secrets … KEY1 KEY2
+  S->>S: parse .env  ·  filter requested keys
+  S->>U: header + masked token + key list
+  U->>S: y  (confirmation)
+  S->>G: GET /repos/{o}/{r}/actions/secrets/public-key
+  G-->>S: { key, key_id }
+  loop per requested key
+    S->>L: crypto_box_seal(value, key)
+    L-->>S: ciphertext (base64)
+    S->>G: PUT /secrets/{name} { encrypted_value, key_id }
+    G-->>S: 201/204
+    S->>U: ✓ NAME set (N bytes)
   end
-  subgraph Python / Node / Deno
-    B1[.env] --> B2[parse] --> B3[GET /public-key]
-    B3 --> B4[libsodium<br/>crypto_box_seal]
-    B4 --> B5[PUT /secrets/NAME<br/>encrypted_value + key_id]
-    B5 --> A4
-  end
+  Note over S,G: Bash variant collapses steps 5–9<br/>into a single `gh secret set` call.
 ```
 
-The Python, Node, and Deno variants do the **sealed-box encryption locally**
-before the value ever leaves the machine. Bash delegates this step to the
-`gh` CLI, which performs the same encryption under the hood.
-
-## Shared CLI contract
+## ✦ Shared CLI contract
 
 ```
-[KEYS...]               positional names; if omitted, push every key in the file
--f, --file PATH         env file path                       (default: .env)
--r, --repo OWNER/NAME   target repo                         (default: detect from .git or gh)
--t, --token TOKEN       GitHub PAT — Python/TS/Deno only    (default: $GITHUB_TOKEN)
--y, --yes               skip confirmation prompt
--n, --dry-run           preview only — write nothing
--h, --help              usage
+   ┌──────────────────────────────────────────────────────────────────┐
+   │  $ tool  [KEYS...]  -f FILE  -r OWNER/REPO  -t TOKEN  -y -n -h   │
+   └──────────────────────────────────────────────────────────────────┘
+
+   KEYS              positional names; omit to push every key
+   -f, --file        env file path                  (default: .env)
+   -r, --repo        target repo                    (default: detect)
+   -t, --token       GitHub PAT (Py/TS/Deno only)   (default: $GITHUB_TOKEN)
+   -y, --yes         skip confirmation
+   -n, --dry-run     preview only
+   -h, --help        usage
 ```
 
-### Per-key output
+**Per-key output**
 
 ```
-✓ NAME set (N bytes)          # written
-· NAME would set (N bytes)    # dry run
-✗ NAME missing                # not present in env file
+   ✓ NAME set (N bytes)         ← written
+   · NAME would set (N bytes)   ← dry run
+   ✗ NAME missing               ← not in env file
 ```
 
 Exit code is **non-zero** if any requested key was missing, even when all
-other keys were written successfully.
+others were written successfully.
 
-## Env-file parser (identical across all four)
+## ✦ Env-file parser (identical across all four)
+
+```mermaid
+%%{init: {'theme':'base','themeVariables':{'primaryColor':'#1e293b','primaryBorderColor':'#fbbf24','primaryTextColor':'#fef3c7','lineColor':'#fbbf24','fontFamily':'ui-monospace, SFMono-Regular, Menlo, monospace'}}}%%
+flowchart TD
+  L["raw line"] --> T{leading<br/>whitespace<br/>only or<br/># comment?}
+  T -- yes --> SKIP1((skip)):::skip
+  T -- no --> R{matches<br/>^[A-Za-z_]\w*=… ?}
+  R -- no --> SKIP2((skip)):::skip
+  R -- yes --> Q{value wrapped<br/>in matching<br/>'...' or &quot;...&quot; ?}
+  Q -- yes --> STRIP[strip 1 quote layer]:::ok
+  Q -- no --> KEEP[keep value verbatim]:::ok
+  STRIP --> OUT(["KEY → VALUE<br/>logged only as<br/>name + byte length"]):::store
+  KEEP --> OUT
+
+  classDef skip fill:#0f172a,stroke:#64748b,color:#94a3b8
+  classDef ok fill:#064e3b,stroke:#34d399,color:#d1fae5
+  classDef store fill:#3b0764,stroke:#c084fc,color:#f3e8ff,stroke-width:2px
+```
 
 | Rule | Example | Result |
 |---|---|---|
@@ -87,30 +152,28 @@ other keys were written successfully.
 | Strip one layer of matching `"` or `'` quotes             | `K="hi there"` | `K=hi there` |
 | Embedded `=` preserved                                    | `K=a=b=c`      | `K=a=b=c` |
 | Empty value allowed                                       | `K=`           | `K=` (0 bytes) |
-| Values are **never logged** — only key name + byte length |               | — |
 
-## Safety guarantees
+## ✦ Safety guarantees
 
-- Values are never printed, logged, written to a file, or passed as a shell
-  argument. Only the key name and the UTF-8 byte length are ever shown.
-- **Bash** pipes values via stdin to `gh secret set` so they don't appear in
-  `ps` listings.
-- **Python / Node / Deno** encrypt with libsodium sealed-box locally and
-  send only the ciphertext in the JSON body. The request body is never
-  logged.
-- Token previews are masked: `ghp_***(40 chars)` — first 4 chars + length.
-- On HTTP 401, the error message hints that the token may lack the
-  *Secrets: read & write* scope.
-- Idempotent: running twice just overwrites the existing secret.
+```
+┌──────────────────────────────────────────────────────────────────┐
+│  🔒  Values never touch stdout, stderr, log files, or argv       │
+│  🔒  Bash pipes via stdin  →  values never appear in `ps`        │
+│  🔒  Py/TS/Deno encrypt locally  →  only ciphertext on the wire  │
+│  🔒  Tokens previewed as  ghp_***(40 chars)                      │
+│  🔒  401 → hint about missing  "Secrets: read & write"  scope    │
+│  🔒  Idempotent  →  re-running just overwrites                   │
+└──────────────────────────────────────────────────────────────────┘
+```
 
-## When to use which
+## ✦ When to use which
 
 | Situation | Pick |
 |---|---|
-| You already have `gh` installed and authenticated   | **Bash** — smallest, simplest |
-| Python is your team's default scripting language    | **Python** |
-| You're already in a Node project / want strict typing | **Node TS** |
-| Single-file, zero-install, runs in CI without a package manager | **Deno** |
+| You already have `gh` installed and authenticated   | 🟢 **Bash** — smallest, simplest |
+| Python is your team's default scripting language    | 🐍 **Python** |
+| You're already in a Node project / want strict typing | 🟦 **Node TS** |
+| Single-file, zero-install, runs in CI without a package manager | 🦕 **Deno** |
 
 ## Quick start
 
